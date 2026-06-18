@@ -1,0 +1,7 @@
+STREAM_NAME = "webhook_events"
+DEAD_LETTER_STREAM = "webhook_dead_letters"
+SUBSCRIBERS_KEY = "webhook_subscribers"
+DELIVERY_REQUEST_KEY = "delivery_request:{stream_id}:{subscriber_id}"
+DELIVERY_ATTEMPT_KEY = "delivery_attempt:{stream_id}:{subscriber_id}"
+DELIVERED_KEY = "delivery_done:{stream_id}:{subscriber_id}"
+IDEMPOTENCY_KEY = "idempotency:{request_id}"

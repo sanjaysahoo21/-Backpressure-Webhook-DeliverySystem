@@ -1,0 +1,153 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  event-producer:
+    build:
+      context: .
+      dockerfile: producer/Dockerfile
+    ports:
+      - "8001:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  admin-api:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    ports:
+      - "8002:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REGISTER_DEFAULT_SUBSCRIBERS: "true"
+      DEFAULT_SUBSCRIBER_URLS: http://subscriber-simulator:8000/webhook,http://subscriber-medium:8000/webhook,http://subscriber-slow:8000/webhook
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  subscriber-simulator:
+    build:
+      context: .
+      dockerfile: subscriber/Dockerfile
+    ports:
+      - "8003:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SUBSCRIBER_LATENCY_MS: 20
+      SUBSCRIBER_FAILURE_RATE: 0.0
+      PROCESSED_LOG_PATH: /data/processed_events.log
+    volumes:
+      - ./data/subscriber-fast:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  subscriber-medium:
+    build:
+      context: .
+      dockerfile: subscriber/Dockerfile
+    ports:
+      - "8005:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SUBSCRIBER_LATENCY_MS: 200
+      SUBSCRIBER_FAILURE_RATE: 0.02
+      PROCESSED_LOG_PATH: /data/processed_events.log
+    volumes:
+      - ./data/subscriber-medium:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  subscriber-slow:
+    build:
+      context: .
+      dockerfile: subscriber/Dockerfile
+    ports:
+      - "8006:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SUBSCRIBER_LATENCY_MS: 1000
+      SUBSCRIBER_FAILURE_RATE: 0.10
+      PROCESSED_LOG_PATH: /data/processed_events.log
+    volumes:
+      - ./data/subscriber-slow:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: dispatcher/Dockerfile
+    ports:
+      - "8004:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      BACKPRESSURE_STRATEGY: ${BACKPRESSURE_STRATEGY:-rate_limiting}
+      QUEUE_LOG_PATH: /data/dispatcher_queue_depths.csv
+      RATE_LIMIT_CAPACITY: ${RATE_LIMIT_CAPACITY:-20}
+      RATE_LIMIT_REFILL_PER_SECOND: ${RATE_LIMIT_REFILL_PER_SECOND:-5}
+      ADMISSION_HIGH_WATER_MARK: ${ADMISSION_HIGH_WATER_MARK:-100}
+      ADMISSION_LOW_WATER_MARK: ${ADMISSION_LOW_WATER_MARK:-30}
+      LOAD_SHEDDING_FAILURE_THRESHOLD: ${LOAD_SHEDDING_FAILURE_THRESHOLD:-3}
+    volumes:
+      - ./data/dispatcher:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      admin-api:
+        condition: service_healthy
+      subscriber-simulator:
+        condition: service_healthy
+      subscriber-medium:
+        condition: service_healthy
+      subscriber-slow:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
